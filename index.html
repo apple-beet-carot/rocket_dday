@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚀 MISSION CONTROL — Date Countdown</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;font-family:'Courier New',monospace;background:#0a0a12;color:#fff}
+
+/* ═══ LAYOUT ═══ */
+#app{display:grid;width:100vw;height:100vh;grid-template-columns:1fr 320px;grid-template-rows:1fr 200px;gap:2px;background:#111}
+
+#main-view{position:relative;overflow:hidden;background:#000;grid-row:1/3}
+#main-view canvas{width:100%!important;height:100%!important}
+#main-label{
+  position:absolute;top:10px;left:14px;
+  font-size:.7rem;color:rgba(255,255,255,.4);letter-spacing:2px;text-transform:uppercase;
+  padding:4px 10px;border:1px solid rgba(255,255,255,.1);border-radius:4px;
+  background:rgba(0,0,0,.5);backdrop-filter:blur(4px);z-index:5;
+}
+#main-label::before{content:"● ";color:#4caf50;font-size:.5rem}
+
+#trajectory-view{position:relative;overflow:hidden;background:#000}
+#trajectory-view canvas{width:100%!important;height:100%!important}
+#traj-label{
+  position:absolute;top:8px;left:10px;
+  font-size:.6rem;color:rgba(255,255,255,.4);letter-spacing:2px;text-transform:uppercase;
+  padding:3px 8px;border:1px solid rgba(255,255,255,.1);border-radius:4px;
+  background:rgba(0,0,0,.5);z-index:5;
+}
+#traj-label::before{content:"● ";color:#ff6090;font-size:.5rem}
+
+#closeup-view{position:relative;overflow:hidden;background:#000}
+#closeup-view canvas{width:100%!important;height:100%!important}
+#closeup-label{
+  position:absolute;top:8px;left:10px;
+  font-size:.6rem;color:rgba(255,255,255,.4);letter-spacing:2px;text-transform:uppercase;
+  padding:3px 8px;border:1px solid rgba(255,255,255,.1);border-radius:4px;
+  background:rgba(0,0,0,.5);z-index:5;
+}
+#closeup-label::before{content:"● ";color:#42a5f5;font-size:.5rem}
+
+.scanlines{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  pointer-events:none;z-index:4;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.06) 2px,rgba(0,0,0,.06) 4px);
+}
+
+/* ═══ HUD OVERLAY ═══ */
+#hud{
+  position:absolute;bottom:0;left:0;width:100%;z-index:10;
+  pointer-events:none;
+  background:linear-gradient(transparent 0%,rgba(0,0,0,.7) 40%);
+  padding:40px 24px 16px;
+}
+#hud .mission{font-size:.6rem;color:rgba(255,255,255,.35);letter-spacing:3px;margin-bottom:6px}
+#hud .target{font-size:.8rem;color:#ff6090;font-weight:600;margin-bottom:10px}
+
+.countdown{display:flex;gap:4px;align-items:baseline;flex-wrap:wrap}
+.unit{display:flex;flex-direction:column;align-items:center;min-width:48px}
+.unit .num{
+  font-size:1.8rem;font-weight:700;color:#4cff88;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 0 12px rgba(76,255,136,.4);
+  font-family:'Courier New',monospace;
+}
+.unit .txt{font-size:.5rem;color:rgba(255,255,255,.35);text-transform:uppercase;letter-spacing:1px;margin-top:1px}
+.sep{font-size:1.4rem;color:rgba(76,255,136,.3);margin:0 1px}
+.ms .num{font-size:1.2rem;color:#ff6090;text-shadow:0 0 12px rgba(255,96,144,.4)}
+
+#progress-wrap{margin-top:10px;display:flex;align-items:center;gap:8px}
+#progress-bar{flex:1;height:3px;background:rgba(255,255,255,.08);border-radius:2px;max-width:300px}
+#progress-fill{height:100%;width:0%;background:linear-gradient(90deg,#4cff88,#42a5f5,#ff6090);border-radius:2px;transition:width .3s}
+#progress-pct{font-size:.65rem;color:rgba(255,255,255,.4);min-width:36px}
+
+#arrived{display:none;font-size:1.2rem;margin-top:8px;color:#ff6090;text-shadow:0 0 30px rgba(255,96,144,.8)}
+
+/* ═══ TELEMETRY SIDEBAR ═══ */
+#telemetry{
+  position:absolute;top:10px;right:334px;z-index:10;
+  pointer-events:none;text-align:right;
+  font-size:.6rem;color:rgba(255,255,255,.3);line-height:1.8;
+  letter-spacing:1px;
+}
+#telemetry span{color:#4cff88}
+#telemetry .warn{color:#ff6090}
+
+/* ═══ INPUT PANEL ═══ */
+#panel{
+  position:fixed;top:0;left:0;width:100%;height:100%;z-index:100;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.85);backdrop-filter:blur(8px);
+  transition:opacity .4s;
+}
+#panel.hidden{opacity:0;pointer-events:none}
+#panel-inner{
+  background:rgba(20,20,35,.95);border:1px solid rgba(255,255,255,.1);
+  border-radius:16px;padding:36px 44px;text-align:center;
+  box-shadow:0 0 60px rgba(255,96,144,.1);
+}
+#panel-inner h2{font-size:1rem;color:rgba(255,255,255,.6);font-weight:400;margin-bottom:20px;font-family:'Segoe UI',sans-serif}
+.row{display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:16px;flex-wrap:wrap}
+input[type="date"],input[type="time"]{
+  padding:10px 14px;border:1px solid rgba(255,255,255,.15);border-radius:10px;
+  font-size:.95rem;background:rgba(255,255,255,.05);color:#fff;outline:none;
+  font-family:'Courier New',monospace;
+}
+input:focus{border-color:#ff6090;box-shadow:0 0 12px rgba(255,96,144,.2)}
+input::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.5}
+button#launchBtn{
+  padding:12px 36px;
+  background:linear-gradient(135deg,#e91e63,#9c27b0);
+  color:#fff;border:none;border-radius:12px;
+  font-size:1rem;font-weight:700;cursor:pointer;
+  font-family:'Courier New',monospace;letter-spacing:2px;
+  transition:transform .15s,box-shadow .15s;
+}
+button#launchBtn:hover{transform:translateY(-2px);box-shadow:0 4px 24px rgba(233,30,99,.5)}
+#togglePanel{
+  position:fixed;top:12px;right:12px;z-index:25;
+  width:36px;height:36px;border-radius:8px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
+  color:rgba(255,255,255,.4);font-size:.9rem;cursor:pointer;
+  display:none;
+}
+#togglePanel:hover{background:rgba(255,255,255,.1);color:#fff}
+
+@media(max-width:700px){
+  #app{grid-template-columns:1fr;grid-template-rows:1fr 140px 140px}
+  #main-view{grid-row:1/2}
+  #trajectory-view{grid-row:2/3}
+  #closeup-view{grid-row:3/4}
+  #telemetry{right:10px;top:auto;bottom:160px;text-align:left}
+  .unit .num{font-size:1.4rem}.sep{font-size:1.1rem}.ms .num{font-size:1rem}
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="main-view">
+    <div id="main-label">CAM 01 — TRACKING</div>
+    <div class="scanlines"></div>
+    <div id="hud">
+      <div class="mission">MISSION CONTROL — DATE COUNTDOWN</div>
+      <div class="target" id="targetLabel">AWAITING TARGET COORDINATES…</div>
+      <div class="countdown">
+        <div class="unit"><span class="num" id="dd">--</span><span class="txt">DAYS</span></div>
+        <span class="sep">:</span>
+        <div class="unit"><span class="num" id="hh">--</span><span class="txt">HRS</span></div>
+        <span class="sep">:</span>
+        <div class="unit"><span class="num" id="mm">--</span><span class="txt">MIN</span></div>
+        <span class="sep">:</span>
+        <div class="unit"><span class="num" id="ss">--</span><span class="txt">SEC</span></div>
+        <span class="sep">.</span>
+        <div class="unit ms"><span class="num" id="mss">---</span><span class="txt">MS</span></div>
+      </div>
+      <div id="progress-wrap">
+        <div id="progress-bar"><div id="progress-fill"></div></div>
+        <div id="progress-pct">0.0%</div>
+      </div>
+      <div id="arrived">🎉 MISSION COMPLETE — 데이트 시간이에요! 💕</div>
+    </div>
+    <div id="telemetry">
+      ALT: <span id="t-alt">0.00</span> km<br>
+      VEL: <span id="t-vel">0.00</span> km/s<br>
+      DIST: <span id="t-dist">0.00</span> AU<br>
+      FUEL: <span id="t-fuel" class="warn">100%</span><br>
+      PHASE: <span id="t-phase">STANDBY</span>
+    </div>
+  </div>
+
+  <div id="trajectory-view">
+    <div id="traj-label">TRAJECTORY MAP</div>
+    <div class="scanlines"></div>
+  </div>
+
+  <div id="closeup-view">
+    <div id="closeup-label">CAM 02 — CLOSE-UP</div>
+    <div class="scanlines"></div>
+  </div>
+</div>
+
+<div id="panel">
+  <div id="panel-inner">
+    <h2>🚀 미션 목표 설정</h2>
+    <div class="row">
+      <input type="date" id="dateInput">
+      <input type="time" id="timeInput" value="18:00" step="1">
+    </div>
+    <button id="launchBtn" onclick="launch()">▶ LAUNCH</button>
+  </div>
+</div>
+<button id="togglePanel" onclick="toggleInput()">⚙</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════
+// SCENE SETUP
+// ═══════════════════════════════════════════════════
+const scene = new THREE.Scene();
+const LAYER_DEFAULT = 0;
+const LAYER_TRAJ_ONLY = 1; // only visible in trajectory cam
+
+function makeRenderer(container) {
+  const r = new THREE.WebGLRenderer({antialias:true, alpha:false});
+  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  r.setClearColor(0x050510);
+  container.prepend(r.domElement);
+  return r;
+}
+const mainContainer = document.getElementById('main-view');
+const trajContainer = document.getElementById('trajectory-view');
+const closeContainer = document.getElementById('closeup-view');
+
+const rendererMain = makeRenderer(mainContainer);
+const rendererTraj = makeRenderer(trajContainer);
+const rendererClose = makeRenderer(closeContainer);
+
+const camMain = new THREE.PerspectiveCamera(55, 1, 0.1, 2000);
+const camClose = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+
+// Trajectory cam: Orthographic for perfect top-down map view
+// Path bounds: X roughly -12 to 12, Z roughly 4 to -72 (with padding)
+const TRAJ_BOUNDS = { minX:-14, maxX:14, minZ:-74, maxZ:6 };
+const TRAJ_CX = (TRAJ_BOUNDS.minX + TRAJ_BOUNDS.maxX) / 2;  // center X
+const TRAJ_CZ = (TRAJ_BOUNDS.minZ + TRAJ_BOUNDS.maxZ) / 2;  // center Z
+const TRAJ_W = TRAJ_BOUNDS.maxX - TRAJ_BOUNDS.minX;  // total width (X)
+const TRAJ_H = TRAJ_BOUNDS.maxZ - TRAJ_BOUNDS.minZ;  // total depth (Z)
+const camTraj = new THREE.OrthographicCamera(-1,1,1,-1, 0.1, 200);
+camTraj.layers.enable(LAYER_TRAJ_ONLY);
+
+function resizeTrajCam() {
+  const w = trajContainer.clientWidth, h = trajContainer.clientHeight;
+  const aspect = w / h;
+  // Fit the full path bounds into the panel
+  // We need to show TRAJ_W in X and TRAJ_H in Z
+  // OrthoCam: left/right = X, top/bottom = Z (since we look down Y axis)
+  let halfW, halfH;
+  if (aspect >= TRAJ_W / TRAJ_H) {
+    // Panel is wider than path ratio: fit height, expand width
+    halfH = TRAJ_H / 2;
+    halfW = halfH * aspect;
+  } else {
+    // Panel is taller than path ratio: fit width, expand height
+    halfW = TRAJ_W / 2;
+    halfH = halfW / aspect;
+  }
+  camTraj.left   = TRAJ_CX - halfW;
+  camTraj.right  = TRAJ_CX + halfW;
+  camTraj.top    = -TRAJ_CZ + halfH;   // Z is flipped (negative Z = forward)
+  camTraj.bottom = -TRAJ_CZ - halfH;
+  camTraj.updateProjectionMatrix();
+}
+
+function resizeRenderer(renderer, container, cam) {
+  const w = container.clientWidth, h = container.clientHeight;
+  renderer.setSize(w, h);
+  if (cam.isOrthographicCamera) return; // handled separately
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+}
+function onResize() {
+  resizeRenderer(rendererMain, mainContainer, camMain);
+  resizeRenderer(rendererTraj, trajContainer, camTraj);
+  resizeTrajCam();
+  resizeRenderer(rendererClose, closeContainer, camClose);
+}
+window.addEventListener('resize', onResize);
+
+// ── Stars ──
+function makeStars(count) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count * 3; i++) pos[i] = (Math.random() - 0.5) * 1600;
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({color:0xffffff, size:0.6, transparent:true, opacity:0.7}));
+}
+scene.add(makeStars(5000));
+
+// ── Lights ──
+scene.add(new THREE.AmbientLight(0x334466, 0.7));
+const sun = new THREE.DirectionalLight(0xfff5e0, 1.4);
+sun.position.set(5, 3, 5);
+scene.add(sun);
+
+// ═══ EARTH (center at origin, radius 2) ═══
+const EARTH_RADIUS = 2;
+const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
+const eCanvas = document.createElement('canvas');
+eCanvas.width = 512; eCanvas.height = 256;
+const ectx = eCanvas.getContext('2d');
+ectx.fillStyle = '#1a5276'; ectx.fillRect(0,0,512,256);
+ectx.fillStyle = '#27ae60';
+[[120,60,80,50],[200,50,30,25],[210,80,25,20],[250,55,15,20],
+ [100,120,60,60],[80,130,30,30],[340,70,50,80],[360,90,40,60],
+ [370,150,30,70],[400,190,60,40],[130,40,50,30],[180,30,40,20]]
+.forEach(([x,y,w,h])=>{ectx.beginPath();ectx.ellipse(x,y,w/2,h/2,0,0,Math.PI*2);ectx.fill()});
+ectx.fillStyle='#ecf0f1';ectx.fillRect(0,0,512,15);ectx.fillRect(0,241,512,15);
+ectx.fillStyle='rgba(255,255,255,.1)';
+for(let i=0;i<40;i++){ectx.beginPath();ectx.ellipse(Math.random()*512,Math.random()*256,20+Math.random()*30,5+Math.random()*8,Math.random()*Math.PI,0,Math.PI*2);ectx.fill()}
+const earth = new THREE.Mesh(earthGeo, new THREE.MeshPhongMaterial({map:new THREE.CanvasTexture(eCanvas),shininess:25}));
+scene.add(earth);
+
+const atmos = new THREE.Mesh(
+  new THREE.SphereGeometry(EARTH_RADIUS+0.15,64,64),
+  new THREE.MeshBasicMaterial({color:0x4fc3f7,transparent:true,opacity:0.12,side:THREE.BackSide})
+);
+scene.add(atmos);
+
+// ═══ TARGET PLANET (at z=-70) ═══
+const tCanvas = document.createElement('canvas');
+tCanvas.width=256;tCanvas.height=128;
+const tctx = tCanvas.getContext('2d');
+const gr = tctx.createLinearGradient(0,0,256,128);
+gr.addColorStop(0,'#ff6090');gr.addColorStop(.5,'#f48fb1');gr.addColorStop(1,'#ce93d8');
+tctx.fillStyle=gr;tctx.fillRect(0,0,256,128);
+tctx.fillStyle='rgba(255,255,255,.3)';tctx.font='24px serif';
+for(let i=0;i<10;i++) tctx.fillText('♥',Math.random()*230,20+Math.random()*100);
+
+const TARGET_POS = new THREE.Vector3(0, 0, -70);
+const targetPlanet = new THREE.Mesh(
+  new THREE.SphereGeometry(1.8,32,32),
+  new THREE.MeshPhongMaterial({map:new THREE.CanvasTexture(tCanvas),shininess:30,emissive:0x330011})
+);
+targetPlanet.position.copy(TARGET_POS);
+scene.add(targetPlanet);
+
+const tGlow = new THREE.Mesh(
+  new THREE.SphereGeometry(2.2,32,32),
+  new THREE.MeshBasicMaterial({color:0xff6090,transparent:true,opacity:0.08,side:THREE.BackSide})
+);
+tGlow.position.copy(TARGET_POS);
+scene.add(tGlow);
+
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(2.4,3.5,64),
+  new THREE.MeshBasicMaterial({color:0xf8bbd0,transparent:true,opacity:0.2,side:THREE.DoubleSide})
+);
+ring.rotation.x = Math.PI/2.5;
+ring.position.copy(TARGET_POS);
+scene.add(ring);
+
+// ═══ TRAJECTORY PATH ═══
+// Start ABOVE Earth surface, arc through space, end near target planet
+const PATH_POINTS = 200;
+const LAUNCH_POS = new THREE.Vector3(0, EARTH_RADIUS + 0.8, 0); // above north pole
+const ARRIVAL_POS = new THREE.Vector3(0, 0, -67.5); // just outside target planet
+
+function getPathPoint(t) {
+  // Bezier-like curved path from Earth surface to target
+  const x = Math.sin(t * Math.PI) * 10;
+  const y = LAUNCH_POS.y * (1 - t) + ARRIVAL_POS.y * t + Math.sin(t * Math.PI) * 8;
+  const z = LAUNCH_POS.z * (1 - t) + ARRIVAL_POS.z * t;
+  return new THREE.Vector3(x, y, z);
+}
+
+// Get forward direction at point t on the path
+function getPathDirection(t) {
+  const dt = 0.005;
+  const p1 = getPathPoint(Math.max(t - dt, 0));
+  const p2 = getPathPoint(Math.min(t + dt, 1));
+  return p2.clone().sub(p1).normalize();
+}
+
+// Build path geometry
+const pathCurve = [];
+for (let i = 0; i <= PATH_POINTS; i++) {
+  pathCurve.push(getPathPoint(i / PATH_POINTS));
+}
+
+const pathGeo = new THREE.BufferGeometry().setFromPoints(pathCurve);
+const pathMat = new THREE.LineDashedMaterial({
+  color: 0x4cff88, dashSize: 0.8, gapSize: 0.5,
+  transparent: true, opacity: 0.35
+});
+const pathLine = new THREE.Line(pathGeo, pathMat);
+pathLine.computeLineDistances();
+pathLine.visible = false;
+scene.add(pathLine);
+
+// Traveled path (solid)
+const traveledMat = new THREE.LineBasicMaterial({color:0x4cff88,transparent:true,opacity:0.7});
+const traveledLine = new THREE.Line(new THREE.BufferGeometry(), traveledMat);
+traveledLine.visible = false;
+scene.add(traveledLine);
+
+// Waypoint markers
+const waypointGroup = new THREE.Group();
+const wpGeo = new THREE.SphereGeometry(0.12, 8, 8);
+const wpMat = new THREE.MeshBasicMaterial({color:0x4cff88,transparent:true,opacity:0.3});
+for (let i = 1; i < 10; i++) {
+  const wp = new THREE.Mesh(wpGeo, wpMat.clone());
+  wp.position.copy(getPathPoint(i/10));
+  waypointGroup.add(wp);
+}
+waypointGroup.visible = false;
+scene.add(waypointGroup);
+
+// Start / End markers
+const startMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.3,0.45,32),
+  new THREE.MeshBasicMaterial({color:0x4cff88,transparent:true,opacity:0.6,side:THREE.DoubleSide})
+);
+startMarker.position.copy(getPathPoint(0));
+startMarker.visible = false;
+scene.add(startMarker);
+
+const endMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.3,0.45,32),
+  new THREE.MeshBasicMaterial({color:0xff6090,transparent:true,opacity:0.6,side:THREE.DoubleSide})
+);
+endMarker.position.copy(getPathPoint(1));
+endMarker.visible = false;
+scene.add(endMarker);
+
+// ═══ ROCKET POSITION MARKER (trajectory view ONLY) ═══
+const rocketDot = new THREE.Mesh(
+  new THREE.SphereGeometry(0.5, 16, 16),
+  new THREE.MeshBasicMaterial({color:0xffaa00, transparent:true, opacity:0.9})
+);
+rocketDot.layers.set(LAYER_TRAJ_ONLY); // ONLY visible in trajectory cam
+scene.add(rocketDot);
+
+const pulseRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.6, 0.85, 32),
+  new THREE.MeshBasicMaterial({color:0xffaa00, transparent:true, opacity:0.4, side:THREE.DoubleSide})
+);
+pulseRing.layers.set(LAYER_TRAJ_ONLY); // ONLY visible in trajectory cam
+scene.add(pulseRing);
+
+// ═══ ROCKET ═══
+// Rocket is built along local Y axis: nose at +Y, engine at -Y
+const rocketGroup = new THREE.Group();
+
+// Body
+const bodyMat = new THREE.MeshPhongMaterial({color:0xecf0f1,shininess:80});
+rocketGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.15,0.8,8),bodyMat));
+
+// Nose cone (top)
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12,0.3,8),new THREE.MeshPhongMaterial({color:0xe74c3c}));
+nose.position.y = 0.55;
+rocketGroup.add(nose);
+
+// Fins (bottom)
+const finGeo = new THREE.BoxGeometry(.02,.3,.2);
+const finMat = new THREE.MeshPhongMaterial({color:0xe74c3c});
+for(let i=0;i<4;i++){
+  const f = new THREE.Mesh(finGeo,finMat);
+  const a = (i/4)*Math.PI*2;
+  f.position.set(Math.cos(a)*.15, -.3, Math.sin(a)*.15);
+  f.rotation.y = a;
+  rocketGroup.add(f);
+}
+
+// Window
+const win = new THREE.Mesh(
+  new THREE.SphereGeometry(.06,8,8),
+  new THREE.MeshPhongMaterial({color:0x42a5f5,emissive:0x1565c0,emissiveIntensity:.5})
+);
+win.position.set(0, .2, .14);
+rocketGroup.add(win);
+
+// Engine nozzle glow (at bottom of rocket, local -Y)
+const engineGlow = new THREE.Mesh(
+  new THREE.SphereGeometry(0.08,8,8),
+  new THREE.MeshBasicMaterial({color:0xff6633,transparent:true,opacity:0.8})
+);
+engineGlow.position.y = -0.5;
+rocketGroup.add(engineGlow);
+
+rocketGroup.position.copy(getPathPoint(0));
+scene.add(rocketGroup);
+
+// ═══ FLAME PARTICLES ═══
+const FC = 180;
+const flGeo = new THREE.BufferGeometry();
+const flPos = new Float32Array(FC * 3);
+const flLife = new Float32Array(FC);
+const flSpeed = new Float32Array(FC);
+for(let i = 0; i < FC; i++){
+  flLife[i] = Math.random();
+  flSpeed[i] = 0.5 + Math.random() * 0.5;
+  // Initialize offscreen
+  flPos[i*3] = 0; flPos[i*3+1] = -1000; flPos[i*3+2] = 0;
+}
+flGeo.setAttribute('position', new THREE.BufferAttribute(flPos, 3));
+
+const flMat = new THREE.PointsMaterial({
+  color: 0xff6633, size: 0.12, transparent: true, opacity: 0.6,
+  blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+});
+const flames = new THREE.Points(flGeo, flMat);
+scene.add(flames);
+
+// Helper: get engine world position (bottom of rocket in world space)
+const _engineWorldPos = new THREE.Vector3();
+function getEngineWorldPos() {
+  // engineGlow is at local (0, -0.5, 0) in rocketGroup
+  engineGlow.getWorldPosition(_engineWorldPos);
+  return _engineWorldPos;
+}
+
+// ═══════════════════════════════════════════════════
+// COUNTDOWN LOGIC
+// ═══════════════════════════════════════════════════
+let targetTime=null, startTime=null, totalDuration=null, launched=false;
+const pad=(n,l)=>String(n).padStart(l,'0');
+
+function launch(){
+  const d=document.getElementById('dateInput').value;
+  const t=document.getElementById('timeInput').value;
+  if(!d){alert('날짜를 선택해 주세요!');return}
+  targetTime=new Date(d+'T'+(t||'18:00:00')).getTime();
+  startTime=Date.now();
+  totalDuration=targetTime-startTime;
+  if(totalDuration<=0){alert('미래 날짜를 선택해 주세요!');return}
+
+  const dt=new Date(targetTime);
+  document.getElementById('targetLabel').textContent=
+    `TARGET: ${dt.getFullYear()}.${pad(dt.getMonth()+1,2)}.${pad(dt.getDate(),2)} ${pad(dt.getHours(),2)}:${pad(dt.getMinutes(),2)}`;
+
+  launched=true;
+  pathLine.visible=true;
+  traveledLine.visible=true;
+  waypointGroup.visible=true;
+  startMarker.visible=true;
+  endMarker.visible=true;
+
+  document.getElementById('panel').classList.add('hidden');
+  document.getElementById('togglePanel').style.display='block';
+}
+
+function toggleInput(){document.getElementById('panel').classList.toggle('hidden')}
+
+// ═══════════════════════════════════════════════════
+// ANIMATION
+// ═══════════════════════════════════════════════════
+const clock = new THREE.Clock();
+let progress = 0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  earth.rotation.y = t * 0.08;
+  targetPlanet.rotation.y = t * 0.12;
+  ring.rotation.z = t * 0.04;
+
+  // ── Progress calc ──
+  if(launched && targetTime){
+    const now = Date.now(), remaining = targetTime - now;
+    if(remaining <= 0){
+      progress = 1;
+      document.getElementById('dd').textContent='00';
+      document.getElementById('hh').textContent='00';
+      document.getElementById('mm').textContent='00';
+      document.getElementById('ss').textContent='00';
+      document.getElementById('mss').textContent='000';
+      document.getElementById('arrived').style.display='block';
+      document.getElementById('t-phase').textContent='ARRIVED';
+    } else {
+      progress = 1 - remaining / totalDuration;
+      let r = remaining;
+      const days=Math.floor(r/864e5);r%=864e5;
+      const hrs=Math.floor(r/36e5);r%=36e5;
+      const mins=Math.floor(r/6e4);r%=6e4;
+      const secs=Math.floor(r/1e3);
+      const ms=r%1e3;
+      document.getElementById('dd').textContent=pad(days,2);
+      document.getElementById('hh').textContent=pad(hrs,2);
+      document.getElementById('mm').textContent=pad(mins,2);
+      document.getElementById('ss').textContent=pad(secs,2);
+      document.getElementById('mss').textContent=pad(ms,3);
+      document.getElementById('arrived').style.display='none';
+      const phase = progress<0.05?'LAUNCH':progress<0.3?'ASCENT':progress<0.7?'CRUISE':progress<0.95?'APPROACH':'DOCKING';
+      document.getElementById('t-phase').textContent=phase;
+    }
+    document.getElementById('progress-fill').style.width=(progress*100)+'%';
+    document.getElementById('progress-pct').textContent=(progress*100).toFixed(1)+'%';
+  }
+
+  // ── Rocket position & orientation ──
+  const pos = getPathPoint(progress);
+  const dir = getPathDirection(progress); // forward direction
+
+  rocketGroup.position.copy(pos);
+
+  // Orient rocket: nose points in travel direction
+  // Rocket's local +Y is nose, so we align +Y with `dir`
+  const up = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion();
+  quat.setFromUnitVectors(up, dir);
+  rocketGroup.quaternion.copy(quat);
+  // Tiny wobble
+  if(launched){
+    rocketGroup.rotateZ(Math.sin(t * 6) * 0.01);
+    rocketGroup.rotateX(Math.sin(t * 4.5) * 0.005);
+  }
+
+  // ── Trajectory-only markers (rocketDot + pulseRing) ──
+  rocketDot.position.copy(pos);
+  pulseRing.position.copy(pos);
+  const pulse = 0.5 + Math.sin(t*4)*0.3;
+  pulseRing.material.opacity = pulse * 0.5;
+  pulseRing.scale.setScalar(1 + Math.sin(t*3)*0.3);
+  // Face upward for top-down ortho cam
+  pulseRing.rotation.x = -Math.PI / 2;
+  startMarker.rotation.x = -Math.PI / 2;
+  endMarker.rotation.x = -Math.PI / 2;
+
+  // ── Traveled path update ──
+  if(launched){
+    const traveledPts=[];
+    const steps=Math.floor(progress*PATH_POINTS);
+    for(let i=0;i<=steps;i++) traveledPts.push(getPathPoint(i/PATH_POINTS));
+    traveledPts.push(pos);
+    traveledLine.geometry.dispose();
+    traveledLine.geometry=new THREE.BufferGeometry().setFromPoints(traveledPts);
+
+    waypointGroup.children.forEach((wp,idx)=>{
+      const wpProgress=(idx+1)/10;
+      if(progress>=wpProgress){
+        wp.material.opacity=0.8;
+        wp.material.color.setHex(0x4cff88);
+        wp.scale.setScalar(1.3);
+      }
+    });
+  }
+
+  // ── FLAMES: always emit from engine (bottom of rocket) ──
+  const enginePos = getEngineWorldPos();
+  // Tail direction = opposite of travel direction
+  const tailDir = dir.clone().negate();
+
+  const fp = flames.geometry.attributes.position;
+  for(let i = 0; i < FC; i++){
+    flLife[i] -= 0.03;
+    if(flLife[i] <= 0){
+      // Respawn at engine position with small random spread
+      flLife[i] = 0.6 + Math.random() * 0.4;
+      flSpeed[i] = 0.4 + Math.random() * 0.6;
+      fp.array[i*3]   = enginePos.x + (Math.random()-0.5)*0.08;
+      fp.array[i*3+1] = enginePos.y + (Math.random()-0.5)*0.08;
+      fp.array[i*3+2] = enginePos.z + (Math.random()-0.5)*0.08;
+    } else {
+      // Move along tail direction (away from nose)
+      const speed = flSpeed[i] * 0.06;
+      fp.array[i*3]   += tailDir.x * speed + (Math.random()-0.5)*0.015;
+      fp.array[i*3+1] += tailDir.y * speed + (Math.random()-0.5)*0.015;
+      fp.array[i*3+2] += tailDir.z * speed + (Math.random()-0.5)*0.015;
+    }
+  }
+  fp.needsUpdate = true;
+  flMat.opacity = launched ? 0.65 : 0.08;
+  // Flickering flame color
+  const flicker = Math.sin(t*20)*0.5+0.5;
+  flMat.color.setRGB(1, 0.3+flicker*0.35, flicker*0.15);
+  engineGlow.material.opacity = launched ? (0.5 + Math.sin(t*15)*0.3) : 0.05;
+
+  // ── Telemetry ──
+  const alt=(progress*42000).toFixed(0);
+  const vel=(progress<1?(800+progress*28000):0).toFixed(0);
+  const dist=(progress*4.2).toFixed(2);
+  const fuel=Math.max(0,(100-progress*85)).toFixed(0);
+  document.getElementById('t-alt').textContent=Number(alt).toLocaleString();
+  document.getElementById('t-vel').textContent=Number(vel).toLocaleString();
+  document.getElementById('t-dist').textContent=dist;
+  document.getElementById('t-fuel').textContent=fuel+'%';
+
+  // ═══ CAMERAS ═══
+
+  // CAM 1: Main tracking
+  if(launched){
+    const camIdeal = new THREE.Vector3(
+      pos.x + 5 + Math.sin(t*.18)*2,
+      pos.y + 3 + Math.sin(t*.12),
+      pos.z + 10
+    );
+    camMain.position.lerp(camIdeal, 0.025);
+    camMain.lookAt(pos);
+  } else {
+    camMain.position.set(Math.sin(t*.12)*7, 3+Math.sin(t*.08), Math.cos(t*.12)*7);
+    camMain.lookAt(0,0,0);
+  }
+
+  // CAM 2: Trajectory top-down (orthographic, fixed)
+  camTraj.position.set(TRAJ_CX, 80, TRAJ_CZ);
+  camTraj.lookAt(TRAJ_CX, 0, TRAJ_CZ);
+
+  // CAM 3: Close-up (tight follow)
+  if(launched){
+    // Camera orbits slightly around the rocket
+    const closeOffset = new THREE.Vector3(
+      Math.sin(t*0.3) * 2,
+      0.8 + Math.sin(t*0.2)*0.3,
+      2.5
+    );
+    // Transform offset relative to rocket direction
+    const sideDir = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0,1,0)).normalize();
+    const closeTarget = pos.clone()
+      .add(sideDir.multiplyScalar(closeOffset.x))
+      .add(new THREE.Vector3(0, closeOffset.y, 0))
+      .add(dir.clone().negate().multiplyScalar(closeOffset.z));
+
+    camClose.position.lerp(closeTarget, 0.05);
+    camClose.lookAt(pos);
+  } else {
+    camClose.position.set(1, 3.5, 4);
+    camClose.lookAt(0, 1, 0);
+  }
+
+  // ═══ RENDER ═══
+  rendererMain.render(scene, camMain);
+  rendererTraj.render(scene, camTraj);
+  rendererClose.render(scene, camClose);
+}
+
+onResize();
+animate();
+</script>
+</body>
+</html>
